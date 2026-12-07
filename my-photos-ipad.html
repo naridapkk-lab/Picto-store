@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Photos</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#fafafa;color:#202124;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+  header{max-width:900px;margin:auto;padding:24px 20px 12px;display:flex;align-items:center;justify-content:space-between}
+  h1{font-size:24px;margin:0;font-weight:650}
+  main{max-width:900px;margin:auto;padding:12px 20px 50px}
+  button{font:inherit;border:0;cursor:pointer}
+  .plus{width:50px;height:50px;border-radius:50%;background:#222;color:white;font-size:30px}
+  .folders,.photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:13px;margin-top:18px}
+  .folder{background:white;border:1px solid #e8e8eb;border-radius:16px;padding:17px 14px;text-align:left;min-height:112px}
+  .folder span{display:block;font-size:32px;margin-bottom:12px}
+  .folder strong{overflow-wrap:anywhere}
+  .folder small{display:block;color:#777;margin-top:5px}
+  .topline{margin:5px 0 15px}
+  .back{background:transparent;color:#666;padding:8px 0}
+  .photo{position:relative}
+  .photo img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px;background:#eee;display:block}
+  .delete{position:absolute;right:7px;top:7px;border-radius:50%;background:#222c;color:white;width:30px;height:30px;font-size:19px}
+  .empty{text-align:center;color:#777;padding:55px 12px;line-height:1.6}
+  .shade{position:fixed;inset:0;background:#0006;display:grid;place-items:center;padding:18px}
+  .panel{background:white;border-radius:18px;padding:20px;width:min(100%,360px);box-shadow:0 12px 45px #0002}
+  .panel h2{font-size:19px;margin:0 0 15px}
+  .panel input{width:100%;font:inherit;padding:12px;border:1px solid #ddd;border-radius:10px;margin:6px 0 12px}
+  .action{display:block;width:100%;padding:14px;text-align:left;background:#f3f3f4;border-radius:11px;margin-top:9px}
+  .primary{background:#222;color:white;text-align:center}
+  .close{float:right;background:transparent;color:#777;font-size:24px}
+  .hidden{display:none!important}
+  #notice{text-align:center;color:#777;font-size:12px;margin:22px 10px 0}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="heading">My Photos</h1>
+  <button class="plus" id="plus" aria-label="Add">+</button>
+</header>
+<main>
+  <section id="home">
+    <div class="folders" id="folders"></div>
+    <div class="empty hidden" id="noFolders">No folders yet.<br>Tap ＋ to create your first folder.</div>
+  </section>
+  <section id="inside" class="hidden">
+    <div class="topline"><button class="back" id="back">← All folders</button></div>
+    <div class="photos" id="photos"></div>
+    <div class="empty hidden" id="noPhotos">This folder is empty.<br>Tap ＋ to add photos.</div>
+  </section>
+  <p id="notice">Photos are saved in this browser on this iPad, not uploaded online.</p>
+</main>
+
+<div class="shade hidden" id="menu">
+  <div class="panel">
+    <button class="close" id="closeMenu">×</button>
+    <h2>Add something</h2>
+    <button class="action" id="makeFolder">📁　Create a folder</button>
+    <button class="action" id="addPhotos">🖼️　Add photos to this folder</button>
+  </div>
+</div>
+<div class="shade hidden" id="folderDialog">
+  <div class="panel">
+    <button class="close" id="cancelFolder">×</button>
+    <h2>New folder</h2>
+    <input id="folderName" maxlength="60" placeholder="Folder name">
+    <button class="action primary" id="saveFolder">Create folder</button>
+  </div>
+</div>
+<input class="hidden" id="picker" type="file" accept="image/*" multiple>
+
+<script>
+const DB_NAME = "MyPhotoFoldersLocal";
+const DB_VERSION = 1;
+let db, currentFolder = null, objectUrls = [];
+
+function openDatabase(){
+  return new Promise((resolve,reject)=>{
+    const request=indexedDB.open(DB_NAME,DB_VERSION);
+    request.onupgradeneeded=()=>{
+      const d=request.result;
+      if(!d.objectStoreNames.contains("folders")){
+        const s=d.createObjectStore("folders",{keyPath:"id",autoIncrement:true});
+        s.createIndex("created","created");
+      }
+      if(!d.objectStoreNames.contains("photos")){
+        const s=d.createObjectStore("photos",{keyPath:"id",autoIncrement:true});
+        s.createIndex("folderId","folderId");
+      }
+    };
+    request.onsuccess=()=>resolve(request.result);
+    request.onerror=()=>reject(request.error);
+  });
+}
+function store(name,mode="readonly"){return db.transaction(name,mode).objectStore(name)}
+function requestResult(req){return new Promise((resolve,reject)=>{req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})}
+async function allFolders(){return requestResult(store("folders").getAll())}
+async function renderFolders(){
+  const list=await allFolders(), area=document.getElementById("folders");
+  area.innerHTML="";
+  list.sort((a,b)=>b.created-a.created);
+  list.forEach(f=>{
+    const b=document.createElement("button"); b.className="folder";
+    b.innerHTML="<span>📁</span><strong></strong><small>Open folder</small>";
+    b.querySelector("strong").textContent=f.name;
+    b.onclick=()=>openFolder(f); area.appendChild(b);
+  });
+  document.getElementById("noFolders").classList.toggle("hidden",list.length>0);
+}
+function clearUrls(){objectUrls.forEach(URL.revokeObjectURL);objectUrls=[]}
+async function openFolder(folder){
+  currentFolder=folder; document.getElementById("heading").textContent=folder.name;
+  document.getElementById("home").classList.add("hidden");
+  document.getElementById("inside").classList.remove("hidden");
+  await renderPhotos();
+}
+async function renderPhotos(){
+  clearUrls();
+  const all=await requestResult(store("photos").getAll());
+  const list=all.filter(p=>p.folderId===currentFolder.id).sort((a,b)=>b.created-a.created);
+  const area=document.getElementById("photos"); area.innerHTML="";
+  list.forEach(p=>{
+    const wrap=document.createElement("div");wrap.className="photo";
+    const img=document.createElement("img");img.src=URL.createObjectURL(p.image);objectUrls.push(img.src);
+    img.alt=p.name||"Saved photo";
+    const del=document.createElement("button");del.className="delete";del.textContent="×";del.setAttribute("aria-label","Delete photo");
+    del.onclick=async()=>{if(confirm("Delete this photo?")){await requestResult(store("photos","readwrite").delete(p.id));renderPhotos()}};
+    wrap.append(img,del);area.appendChild(wrap);
+  });
+  document.getElementById("noPhotos").classList.toggle("hidden",list.length>0);
+}
+document.getElementById("plus").onclick=()=>document.getElementById("menu").classList.remove("hidden");
+document.getElementById("closeMenu").onclick=()=>document.getElementById("menu").classList.add("hidden");
+document.getElementById("makeFolder").onclick=()=>{
+  document.getElementById("menu").classList.add("hidden");
+  document.getElementById("folderName").value="";
+  document.getElementById("folderDialog").classList.remove("hidden");
+  document.getElementById("folderName").focus();
+};
+document.getElementById("cancelFolder").onclick=()=>document.getElementById("folderDialog").classList.add("hidden");
+document.getElementById("saveFolder").onclick=async()=>{
+  const name=document.getElementById("folderName").value.trim();if(!name){document.getElementById("folderName").focus();return}
+  await requestResult(store("folders","readwrite").add({name,created:Date.now()}));
+  document.getElementById("folderDialog").classList.add("hidden");await renderFolders();
+};
+document.getElementById("addPhotos").onclick=()=>{
+  document.getElementById("menu").classList.add("hidden");
+  if(!currentFolder){alert("Open a folder first, then tap + to add photos.");return}
+  document.getElementById("picker").click();
+};
+document.getElementById("picker").onchange=async e=>{
+  const files=Array.from(e.target.files||[]);
+  for(const file of files){
+    if(!file.type.startsWith("image/"))continue;
+    await requestResult(store("photos","readwrite").add({
+      folderId:currentFolder.id,name:file.name,image:file,created:Date.now()
+    }));
+  }
+  e.target.value="";await renderPhotos();
+};
+document.getElementById("back").onclick=()=>{
+  clearUrls();currentFolder=null;document.getElementById("heading").textContent="My Photos";
+  document.getElementById("inside").classList.add("hidden");document.getElementById("home").classList.remove("hidden");
+};
+(async()=>{
+  try{db=await openDatabase();await renderFolders();}
+  catch(err){document.getElementById("notice").textContent="This browser could not open local photo storage. Please try Safari.";console.error(err)}
+})();
+</script>
+</body>
+</html>
