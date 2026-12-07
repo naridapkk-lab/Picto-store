@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>My Photos</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#fafafa;color:#202124;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{max-width:1000px;margin:auto;padding:22px 18px 12px;display:flex;align-items:center;justify-content:space-between}h1{font-size:24px;margin:0;overflow-wrap:anywhere}
+button{font:inherit;border:0;cursor:pointer}.plus{width:50px;height:50px;border-radius:50%;background:#222;color:white;font-size:30px}
+main{max-width:1000px;margin:auto;padding:10px 18px 50px}.toolbar{display:flex;justify-content:space-between;align-items:center}
+.back,.filter{background:transparent;color:#555;padding:9px 0}.filter.active{font-weight:bold;color:#111}
+.folders,.photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(135px,1fr));gap:13px;margin-top:16px}
+.folder{background:white;border:1px solid #e8e8eb;border-radius:16px;padding:17px 14px;text-align:left;min-height:112px}.folder span{display:block;font-size:32px;margin-bottom:12px}.folder strong{overflow-wrap:anywhere}.folder small{display:block;color:#777;margin-top:5px}
+.photo{position:relative}.photo img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px;display:block;cursor:zoom-in;background:#eee}
+.favmark{position:absolute;left:8px;top:8px;background:#222b;color:white;border-radius:20px;padding:4px 8px}.delete{position:absolute;right:7px;top:7px;border-radius:50%;background:#222c;color:white;width:30px;height:30px;font-size:19px}
+.empty{text-align:center;color:#777;padding:55px 12px;line-height:1.6}.hidden{display:none!important}#notice{text-align:center;color:#777;font-size:12px;margin:22px 10px;line-height:1.5}
+.shade{position:fixed;inset:0;background:#0007;display:grid;place-items:center;padding:18px;z-index:5}.panel{background:white;border-radius:18px;padding:20px;width:min(100%,380px)}.panel h2{font-size:19px;margin:0 0 15px}.panel input{width:100%;font:inherit;padding:12px;border:1px solid #ddd;border-radius:10px;margin:6px 0 12px}.action{display:block;width:100%;padding:14px;text-align:left;background:#f3f3f4;border-radius:11px;margin-top:9px}.primary{background:#222;color:white;text-align:center}.close{float:right;background:transparent;color:#777;font-size:25px}
+.viewer{position:fixed;inset:0;background:#080808;color:white;z-index:10;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+.vtop,.vbottom{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px}.vtop button,.vbottom button{background:#292929;color:white;border-radius:22px;padding:10px 13px}.vtitle{font-size:14px;color:#ddd;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;text-align:center}
+.stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:auto;touch-action:pan-y pinch-zoom}#large{max-width:100%;max-height:100%;object-fit:contain;transform-origin:center;user-select:none;-webkit-user-drag:none}
+.vbottom{justify-content:center;flex-wrap:wrap}.vbottom button{font-size:14px}.selected{background:#684b00!important}.details{padding:0 14px 8px;text-align:center;color:#ccc;font-size:13px}.details input{width:min(100%,250px);background:#222;color:white;border:1px solid #555;border-radius:8px;padding:8px;font:inherit;margin:5px}.details button{background:#444;color:white;border-radius:8px;padding:8px 12px}
+</style></head><body>
+<header><h1 id="heading">My Photos</h1><button class="plus" id="plus">+</button></header>
+<main>
+<section id="home"><div class="toolbar"><span></span><button class="filter" id="homefav">♡ Favorites</button></div><div class="folders" id="folders"></div><div class="empty hidden" id="nofolders">No folders yet.<br>Tap ＋ to create your first folder.</div></section>
+<section id="inside" class="hidden"><div class="toolbar"><button class="back" id="back">← All folders</button><button class="filter" id="folderfav">♡ Favorites</button></div><div class="photos" id="photos"></div><div class="empty hidden" id="nophotos">This folder is empty.<br>Tap ＋ to add photos.</div></section>
+<p id="notice">Photos are saved in this browser on this device, not uploaded online. Keep a separate backup.</p></main>
+<div class="shade hidden" id="menu"><div class="panel"><button class="close" id="closemenu">×</button><h2>Add something</h2><button class="action" id="newfolder">📁　Create a folder</button><button class="action" id="addphotos">🖼️　Add photos to this folder</button></div></div>
+<div class="shade hidden" id="folderdialog"><div class="panel"><button class="close" id="cancel">×</button><h2>New folder</h2><input id="foldername" maxlength="60" placeholder="Folder name"><button class="action primary" id="create">Create folder</button></div></div>
+<input class="hidden" id="picker" type="file" accept="image/*" multiple>
+<div class="viewer hidden" id="viewer">
+<div class="vtop"><button id="vclose">✕</button><div class="vtitle" id="vtitle">Photo</div><button id="minus">−</button><button id="pluszoom">＋</button></div>
+<div class="stage" id="stage"><img id="large" alt="Selected photo"></div>
+<div class="details"><div id="datetext"></div><label for="taken">Date and time:</label><input id="taken" type="datetime-local"><button id="savedate">Save date</button></div>
+<div class="vbottom"><button id="favorite">♡ Favorite</button><button id="download">↓ Download</button><button id="reset">Reset zoom</button></div>
+</div>
+<script>
+const DB="MyPhotoFoldersLocal",VER=2,$=id=>document.getElementById(id);let db,folder=null,photo=null,favs=false,zoom=1;
+function openDB(){return new Promise((ok,no)=>{let r=indexedDB.open(DB,VER);r.onupgradeneeded=()=>{let d=r.result;if(!d.objectStoreNames.contains("folders"))d.createObjectStore("folders",{keyPath:"id",autoIncrement:true});if(!d.objectStoreNames.contains("photos")){let s=d.createObjectStore("photos",{keyPath:"id",autoIncrement:true});s.createIndex("folderId","folderId")}};r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
+function run(store,method,value){return new Promise((ok,no)=>{let tx=db.transaction(store,method==="getAll"?"readonly":"readwrite"),s=tx.objectStore(store),r=method==="getAll"?s.getAll():s[method](value);r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
+async function folders(){let a=(await run("folders","getAll")).sort((x,y)=>y.created-x.created),el=$("folders");el.innerHTML="";a.forEach(f=>{let b=document.createElement("button");b.className="folder";b.innerHTML="<span>📁</span><strong></strong><small>Open folder</small>";b.querySelector("strong").textContent=f.name;b.onclick=()=>openFolder(f);el.append(b)});$("nofolders").classList.toggle("hidden",a.length>0)}
+async function openFolder(f){folder=f;favs=false;$("folderfav").classList.remove("active");$("heading").textContent=f.name;$("home").classList.add("hidden");$("inside").classList.remove("hidden");photos()}
+async function photos(){let a=(await run("photos","getAll")).filter(p=>p.folderId===folder.id);if(favs)a=a.filter(p=>p.favorite);a.sort((x,y)=>y.created-x.created);let el=$("photos");el.innerHTML="";a.forEach(p=>{let w=document.createElement("div");w.className="photo";let im=document.createElement("img");im.src=URL.createObjectURL(p.image);im.onclick=()=>view(p);w.append(im);if(p.favorite){let m=document.createElement("span");m.className="favmark";m.textContent="♥";w.append(m)}let d=document.createElement("button");d.className="delete";d.textContent="×";d.onclick=async()=>{if(confirm("Delete this photo from this browser?")){await run("photos","delete",p.id);photos()}};w.append(d);el.append(w)});$("nophotos").classList.toggle("hidden",a.length>0)}
+function view(p){photo=p;zoom=1;$("large").style.transform="scale(1)";$("large").src=URL.createObjectURL(p.image);$("vtitle").textContent=p.name||"Photo";$("taken").value=p.takenAt||"";$("datetext").textContent=p.takenAt?"Saved date: "+new Date(p.takenAt).toLocaleString():"No date saved yet";favbutton();$("viewer").classList.remove("hidden")}
+function favbutton(){$("favorite").textContent=photo.favorite?"♥ Favorited":"♡ Favorite";$("favorite").classList.toggle("selected",!!photo.favorite)}
+function setzoom(n){zoom=Math.max(1,Math.min(5,n));$("large").style.transform=`scale(${zoom})`}
+$("plus").onclick=()=>$("menu").classList.remove("hidden");$("closemenu").onclick=()=>$("menu").classList.add("hidden");
+$("newfolder").onclick=()=>$("menu").classList.add("hidden")||($("folderdialog").classList.remove("hidden"),$("foldername").focus());
+$("cancel").onclick=()=>$("folderdialog").classList.add("hidden");
+$("create").onclick=async()=>{let n=$("foldername").value.trim();if(!n)return;await run("folders","add",{name:n,created:Date.now()});$("folderdialog").classList.add("hidden");folders()};
+$("addphotos").onclick=()=>{$("menu").classList.add("hidden");if(!folder){alert("Open a folder first, then tap + to add photos.");return}$("picker").click()};
+$("picker").onchange=async e=>{for(let f of Array.from(e.target.files||[]))if(f.type.startsWith("image/"))await run("photos","add",{folderId:folder.id,name:f.name,image:f,favorite:false,takenAt:"",created:Date.now()});e.target.value="";photos()};
+$("back").onclick=()=>{folder=null;$("heading").textContent="My Photos";$("inside").classList.add("hidden");$("home").classList.remove("hidden")};
+$("folderfav").onclick=()=>{favs=!favs;$("folderfav").classList.toggle("active",favs);photos()};
+$("homefav").onclick=()=>alert("Open a folder to view its favorite photos.");
+$("vclose").onclick=()=>{$("large").src="";$("viewer").classList.add("hidden");photo=null};
+$("minus").onclick=()=>setzoom(zoom-.5);$("pluszoom").onclick=()=>setzoom(zoom+.5);$("reset").onclick=()=>setzoom(1);
+$("favorite").onclick=async()=>{photo.favorite=!photo.favorite;await run("photos","put",photo);favbutton();photos()};
+$("savedate").onclick=async()=>{photo.takenAt=$("taken").value;await run("photos","put",photo);$("datetext").textContent=photo.takenAt?"Saved date: "+new Date(photo.takenAt).toLocaleString():"No date saved yet"};
+$("download").onclick=()=>{let u=URL.createObjectURL(photo.image),a=document.createElement("a");a.href=u;a.download=photo.name||"photo";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1500)};
+$("stage").addEventListener("wheel",e=>{e.preventDefault();setzoom(zoom+(e.deltaY<0?.15:-.15))},{passive:false});
+$("viewer").addEventListener("touchstart",e=>{if(e.touches.length===2){let d=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);$("viewer").dataset.pinch=d;$("viewer").dataset.z=zoom}},{passive:true});
+$("viewer").addEventListener("touchmove",e=>{if(e.touches.length===2){let d=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY),s=Number($("viewer").dataset.pinch||0);if(s)setzoom(Number($("viewer").dataset.z)*d/s)}},{passive:true});
+(async()=>{try{db=await openDB();folders()}catch(e){$("notice").textContent="Local storage could not start in this browser. Try Safari.";console.error(e)}})();
+</script></body></html>
